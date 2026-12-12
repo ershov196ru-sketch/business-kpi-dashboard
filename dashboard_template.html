@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Продажи и прибыль · Алексей Ершов</title>
+<style>
+:root {color-scheme:light; --ink:#102a42; --muted:#4a6278; --line:#d8e5eb; --canvas:#eef5f6; --blue:#176b87; --green:#147e6d;}
+* {box-sizing:border-box}
+body {margin:0; background:var(--canvas); color:var(--ink); font:16px system-ui,sans-serif;}
+main {max-width:1200px; margin:auto; padding:34px 24px;}
+header, .card, .chart, .filters {background:#fff; border:1px solid var(--line); border-radius:16px;}
+header {background:#102d44; color:white; padding:30px;}
+h1,h2,p {margin:0}
+h1 {font-size:clamp(29px,5vw,46px); letter-spacing:-.04em; margin-bottom:8px;}
+header p {color:#d3e9ee}
+.filters {display:flex; flex-wrap:wrap; gap:14px; margin:18px 0; padding:16px;}
+label {display:grid; gap:5px; font-size:14px; color:var(--muted);}
+select {font:inherit; color:var(--ink); padding:8px 12px; border:1px solid #8ea4b1; border-radius:8px; background:white;}
+.cards,.charts {display:grid; gap:14px; grid-template-columns:repeat(4,minmax(0,1fr));}
+.card {padding:15px;}
+.card h2 {font-size:14px; color:var(--muted); font-weight:600;}
+.card output {display:block; font-size:clamp(18px,2.5vw,31px); font-weight:750; padding:8px 0 4px; font-variant-numeric:tabular-nums;}
+.charts {margin-top:14px; grid-template-columns:1.2fr 1fr;}
+.chart {padding:18px 12px 2px; min-width:0;}
+.chart h2 {font-size:19px; padding:0 8px; }
+.chart > div {height:330px;}
+footer {padding:18px 4px; font-size:13px; color:var(--muted);}
+a {color:var(--blue);}
+@media(max-width:820px){.charts{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){main{padding:14px 10px}header{padding:20px}select{max-width:130px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Продажи и прибыль</h1><p>Алексей Ершов · Учебный кейс по данным Microsoft Financial Sample</p></header>
+<section class="filters" aria-label="Фильтры">
+  <label>Период<select id="period"><option value="2014">2014</option><option value="2013">Сентябрь–декабрь 2013</option><option value="">Весь период</option></select></label>
+  <label>Страна<select id="country"><option value="">Все страны</option></select></label>
+  <label>Сегмент<select id="segment"><option value="">Все сегменты</option></select></label>
+</section>
+<section class="cards" aria-label="Показатели" aria-live="polite">
+  <div class="card"><h2>Продажи после скидок</h2><output id="sales"></output></div>
+  <div class="card"><h2>Валовая прибыль</h2><output id="profit"></output></div>
+  <div class="card"><h2>Валовая маржа</h2><output id="margin"></output></div>
+  <div class="card"><h2>Доля скидок</h2><output id="discount"></output></div>
+</section>
+<div class="charts">
+  <section class="chart"><h2>Динамика продаж и прибыли</h2><div id="timeline" aria-label="Продажи и прибыль по месяцам"></div></section>
+  <section class="chart"><h2>Маржа по сегментам</h2><div id="segments" aria-label="Отношение прибыли к чистым продажам по сегментам"></div></section>
+</div>
+<footer>USD. Маржа = прибыль / продажи после скидок. Доля скидок = скидки / продажи до скидок. <a href="https://learn.microsoft.com/en-us/power-bi/create-reports/sample-financial-download">Источник данных</a></footer>
+</main>
+<script>__PLOTLY_JS__</script>
+<script type="application/json" id="facts">__DASHBOARD_FACTS__</script>
+<script>
+"use strict";
+const facts = JSON.parse(document.getElementById('facts').textContent);
+const money = new Intl.NumberFormat('ru-RU', {style:'currency',currency:'USD',maximumFractionDigits:0});
+const percent = new Intl.NumberFormat('ru-RU', {style:'percent',maximumFractionDigits:1});
+const get = (id) => document.getElementById(id);
+const fields = ['sales','profit','gross_sales','discounts'];
+for (const key of ['country','segment']) {
+  for (const value of [...new Set(facts.map(row => row[key]))].sort()) {
+    get(key).add(new Option(value, value));
+  }
+}
+
+function totals(rows) {
+  const summary = {sales:0, profit:0, gross_sales:0, discounts:0};
+  for (const row of rows) {
+    for (const key of fields) summary[key] += row[key];
+  }
+  return summary;
+}
+
+function group(rows, key) {
+  const groups = new Map();
+  for (const row of rows) {
+    const label = row[key];
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(row);
+  }
+  return [...groups.entries()].sort(([a],[b]) => a.localeCompare(b))
+    .map(([label, items]) => ({label, ...totals(items)}));
+}
+
+function render() {
+  const period = get('period').value;
+  const country = get('country').value;
+  const segment = get('segment').value;
+  const subset = facts.filter(row => (!period || row.month.startsWith(period)) &&
+    (!country || row.country === country) && (!segment || row.segment === segment));
+  const summary = totals(subset);
+  get('sales').value = subset.length ? money.format(summary.sales) : '—';
+  get('profit').value = subset.length ? money.format(summary.profit) : '—';
+  get('margin').value = summary.sales ? percent.format(summary.profit / summary.sales) : '—';
+  get('discount').value = summary.gross_sales ? percent.format(summary.discounts / summary.gross_sales) : '—';
+
+  const months = group(subset, 'month');
+  const margins = group(subset, 'segment').filter(row => row.sales)
+    .map(row => ({...row, margin:row.profit / row.sales}))
+    .sort((a,b) => a.margin - b.margin);
+  const shared = {font:{family:'system-ui',color:'#102a42'}, paper_bgcolor:'#fff', plot_bgcolor:'#fff'};
+  const blank = {text:'Нет данных для выбранных фильтров',showarrow:false,x:0.5,y:0.5,xref:'paper',yref:'paper'};
+  const config = {responsive:true,displayModeBar:false};
+  Plotly.react('timeline', [
+    {x:months.map(row => row.label),y:months.map(row => row.sales),name:'Продажи',mode:'lines+markers',line:{color:'#176b87'}},
+    {x:months.map(row => row.label),y:months.map(row => row.profit),name:'Прибыль',mode:'lines+markers',line:{color:'#147e6d'}}
+  ], {...shared,margin:{l:64,r:12,t:20,b:50},legend:{orientation:'h'},xaxis:{type:'category'},
+        yaxis:{tickprefix:'$',gridcolor:'#d8e5eb'},annotations:months.length?[]:[blank]},config);
+  Plotly.react('segments', [
+    {x:margins.map(row => row.margin),y:margins.map(row => row.label),type:'bar',orientation:'h',
+     marker:{color:margins.map(row => row.margin < 0 ? '#b74a49' : '#176b87')},hovertemplate:'%{y}<br>%{x:.1%}<extra></extra>'}
+  ], {...shared,margin:{l:128,r:16,t:12,b:40},xaxis:{tickformat:'.0%',gridcolor:'#d8e5eb'},
+        annotations:margins.length?[]:[blank]},config);
+}
+
+for (const key of ['period','country','segment']) get(key).addEventListener('change', render);
+render();
+</script>
+</body>
+</html>
